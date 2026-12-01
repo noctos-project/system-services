@@ -1,0 +1,21 @@
+[package]
+name = "noctos-timedated"
+version = "0.1.0"
+description = "org.freedesktop.timedate1 for NoctOS (illumos)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "noctos-timedated"
+path = "src/main.rs"
+
+[lib]
+name = "timedated"
+path = "src/lib.rs"
+
+[dependencies]
+libc = "0.2"
+tokio = { version = "1", features = ["rt", "macros", "time", "process", "sync"] }
+zbus = { version = "6", default-features = false, features = ["tokio", "service", "proxy"] }
