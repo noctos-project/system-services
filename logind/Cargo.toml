@@ -1,0 +1,22 @@
+[package]
+name = "noctos-logind"
+version = "0.2.0"
+description = "org.freedesktop.login1 for NoctOS (illumos)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "noctos-logind"
+path = "src/main.rs"
+
+[lib]
+name = "logind"
+path = "src/lib.rs"
+
+[dependencies]
+libc = "0.2"
+noctos-service-common = { path = "../common" }
+tokio = { version = "1", features = ["rt", "macros", "time", "process", "sync"] }
+zbus = { version = "6", default-features = false, features = ["tokio", "service", "proxy"] }

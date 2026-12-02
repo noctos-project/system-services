@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.freedesktop.login1
+Exec=@LIBEXECDIR@/noctos-logind
+User=root

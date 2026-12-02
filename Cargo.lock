@@ -162,10 +162,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "noctos-timedated"
-version = "0.1.0"
+name = "noctos-logind"
+version = "0.2.0"
 dependencies = [
  "libc",
+ "noctos-service-common",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "noctos-service-common"
+version = "0.2.0"
+dependencies = [
+ "libc",
+ "zbus",
+]
+
+[[package]]
+name = "noctos-timedated"
+version = "0.2.0"
+dependencies = [
+ "libc",
+ "noctos-service-common",
  "tokio",
  "zbus",
 ]

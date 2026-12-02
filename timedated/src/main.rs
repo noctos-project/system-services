@@ -35,7 +35,6 @@ use timedated::{
 use tokio::process::Command;
 use tokio::sync::Mutex;
 use zbus::message::Header;
-use zbus::names::BusName;
 use zbus::object_server::SignalEmitter;
 use zbus::{fdo, interface, Connection};
 
@@ -60,12 +59,12 @@ const NTP_START_WAIT: Duration = Duration::from_secs(10);
 
 /// A change, a refusal or a failure: `daemon.notice`.
 macro_rules! log {
-    ($($arg:tt)*) => { illumos::log(true, &format!($($arg)*)) };
+    ($($arg:tt)*) => { noctos_service::log(true, &format!($($arg)*)) };
 }
 
 /// Routine progress: `daemon.info`.
 macro_rules! info {
-    ($($arg:tt)*) => { illumos::log(false, &format!($($arg)*)) };
+    ($($arg:tt)*) => { noctos_service::log(false, &format!($($arg)*)) };
 }
 
 /// When the service was last used, and how many calls are in progress.
@@ -120,30 +119,7 @@ struct TimeDate {
 
 /// Refuse unless the caller is root or holds `solaris.system.date`.
 async fn authorize(conn: &Connection, header: &Header<'_>, action: &str) -> fdo::Result<()> {
-    let sender = header
-        .sender()
-        .ok_or_else(|| fdo::Error::AccessDenied("caller unknown".into()))?;
-    let dbus = fdo::DBusProxy::new(conn).await?;
-    let uid = dbus
-        .get_connection_unix_user(BusName::Unique(sender.to_owned()))
-        .await?;
-    if uid == 0 {
-        return Ok(());
-    }
-    let Some(user) = illumos::user_name(uid) else {
-        return Err(fdo::Error::AccessDenied(format!(
-            "uid {uid} has no user name"
-        )));
-    };
-    if illumos::has_authorization(AUTH_DATE, &user) {
-        log!("{action} allowed for {user} ({AUTH_DATE})");
-        Ok(())
-    } else {
-        log!("{action} refused for {user}: no {AUTH_DATE}");
-        Err(fdo::Error::AccessDenied(format!(
-            "{action} requires the authorization {AUTH_DATE}"
-        )))
-    }
+    noctos_service::authorize(conn, header, action, AUTH_DATE).await
 }
 
 fn now_usec() -> i64 {
@@ -477,7 +453,7 @@ impl TimeDate {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
-    illumos::open_log();
+    noctos_service::open_log(c"noctos-timedated");
     let activity = Arc::new(Activity::new());
     let service = TimeDate {
         activity: Arc::clone(&activity),

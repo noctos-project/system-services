@@ -1,0 +1,16 @@
+[package]
+name = "noctos-service-common"
+version = "0.2.0"
+description = "Code shared by the NoctOS system services"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "noctos_service"
+path = "src/lib.rs"
+
+[dependencies]
+libc = "0.2"
+zbus = { version = "6", default-features = false, features = ["tokio", "service", "proxy"] }
