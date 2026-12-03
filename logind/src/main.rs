@@ -52,8 +52,9 @@ use zbus::{fdo, interface, Connection};
 /// The RBAC authorisation for powering off and restarting.
 const AUTH_SHUTDOWN: &str = "solaris.system.shutdown";
 const SHUTDOWN: &str = "/usr/sbin/shutdown";
-/// Where a user's runtime directory is until it is made at login.
-const RUNTIME_DIR_PREFIX: &str = "/var/tmp/wl-";
+/// Where a user's runtime directory is: `pam_xdg` makes
+/// `/var/run/user/<uid>` at login (console and ssh).
+const RUNTIME_DIR_PREFIX: &str = "/var/run/user/";
 
 /// A change, a refusal or a failure: `daemon.notice`.
 macro_rules! log {
