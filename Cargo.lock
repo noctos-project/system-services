@@ -163,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "noctos-logind"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "libc",
  "noctos-service-common",
@@ -173,7 +173,7 @@ dependencies = [
 
 [[package]]
 name = "noctos-service-common"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "libc",
  "zbus",
@@ -181,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "noctos-timedated"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "libc",
  "noctos-service-common",

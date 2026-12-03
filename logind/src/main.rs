@@ -1072,24 +1072,28 @@ async fn main() -> std::process::ExitCode {
     let seat = Seat {
         shared: shared.clone(),
     };
-    let built = async {
-        zbus::connection::Builder::system()
-            .name(BUS_NAME)
-            .serve_at(MANAGER_PATH, manager)
-            .serve_at(SEAT_PATH, seat)
-            .build()
-            .await
-    }
-    .await;
+    // The bus name is taken last. The bus holds the request that started
+    // this service until the name has an owner; by then every login has
+    // its objects. Taking the name first lets that request arrive before
+    // they exist.
+    let built = zbus::connection::Builder::system()
+        .serve_at(MANAGER_PATH, manager)
+        .serve_at(SEAT_PATH, seat)
+        .build()
+        .await;
     let connection = match built {
         Ok(c) => c,
         Err(e) => {
-            log!("cannot serve {BUS_NAME} on the system bus: {e}");
+            log!("cannot connect to the system bus: {e}");
             return std::process::ExitCode::FAILURE;
         }
     };
     if let Err(e) = refresh(&connection, &shared).await {
         log!("reading the logins failed: {e}");
+    }
+    if let Err(e) = connection.request_name(BUS_NAME).await {
+        log!("cannot take the name {BUS_NAME} on the system bus: {e}");
+        return std::process::ExitCode::FAILURE;
     }
     info!("serving {BUS_NAME}");
     // Stays: clients wait for this service's signals.
