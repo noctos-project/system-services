@@ -1,0 +1,22 @@
+[package]
+name = "noctos-chkpwd"
+version = "0.3.0"
+description = "Password check for unprivileged PAM clients on NoctOS (illumos): a PAM module and its set-uid helper"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# The PAM module. Installed as `pam_noctos_chkpwd.so`.
+[lib]
+name = "pam_noctos_chkpwd"
+path = "src/module.rs"
+crate-type = ["cdylib"]
+
+# The helper. Installed set-uid root.
+[[bin]]
+name = "noctos-chkpwd"
+path = "src/helper.rs"
+
+[dependencies]
+libc = "0.2"

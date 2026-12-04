@@ -162,6 +162,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "noctos-chkpwd"
+version = "0.3.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "noctos-logind"
 version = "0.2.2"
 dependencies = [

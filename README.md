@@ -52,7 +52,43 @@ Reading is open to everyone. Changes are allowed to root and to users holding
 the RBAC authorisation `solaris.system.date` (`chkauthattr(3SECDB)`); the
 `interactive` arguments are ignored, as there is no polkit agent.
 
+## noctos-chkpwd and pam_noctos_chkpwd — password check for unprivileged programs
+
+Not a bus service: a PAM module and its helper (crate `chkpwd`).
+
+illumos's `pam_unix_auth` and `pam_unix_account` read `/etc/shadow`
+themselves, so a program that runs as an ordinary user and checks that
+user's password through PAM (a lock screen) is refused. Linux's `pam_unix`
+hands the check to a set-uid helper, `unix_chkpwd`, in that case; illumos has
+no counterpart. These two are one:
+
+- **`noctos-chkpwd`**, installed set-uid root. It takes no arguments, reads
+  one password from standard input (not a terminal), and runs PAM's password
+  and account steps as root for the **caller's own account only**, under the
+  PAM service `noctos-chkpwd` (which follows `other` unless `/etc/pam.conf`
+  gives it lines of its own). It answers with its exit status and takes a
+  second longer to report a wrong password.
+- **`pam_noctos_chkpwd.so`**, for the service of the unprivileged program.
+  Its auth step passes the password PAM has collected to the helper; its
+  account step returns what the helper's account step said, and refuses if
+  auth did not run through the module. A user name other than the caller's
+  is refused. In a process that is already root both steps return
+  `PAM_IGNORE`.
+
+`/etc/pam.conf`, for a service `SERVICE`:
+
+    SERVICE auth    requisite pam_authtok_get.so.1
+    SERVICE auth    required  <libdir>/security/$ISA/pam_noctos_chkpwd.so
+    SERVICE account required  <libdir>/security/$ISA/pam_noctos_chkpwd.so
+
+Both log to syslog's `auth` facility.
+
 ### Files to install
+
+- `noctos-chkpwd` → `<libexecdir>/`, owner root, mode 4555. The module has
+  that path compiled in: `/opt/noct/libexec/noctos-chkpwd`, or the value of
+  `NOCTOS_CHKPWD_HELPER` at build time.
+- `libpam_noctos_chkpwd.so` → `<libdir>/security/64/pam_noctos_chkpwd.so`
 
 For each service (`timedated`/`timedate1`, `logind`/`login1`):
 
