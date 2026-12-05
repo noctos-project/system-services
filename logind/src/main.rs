@@ -234,6 +234,7 @@ async fn refresh(conn: &Connection, shared: &Shared) -> zbus::Result<()> {
             login: login.clone(),
             uid,
             locked: Arc::new(AtomicBool::new(false)),
+            kind: StdMutex::new("tty"),
         };
         // `None`: registered now (`Some` hands the object back: it existed).
         if server.at(p.as_str(), session).await?.is_none() {
@@ -681,7 +682,12 @@ struct Session {
     login: Login,
     uid: u32,
     locked: Arc<AtomicBool>,
+    /// What runs in the login, as told through `SetType`; `tty` until then.
+    kind: StdMutex<&'static str>,
 }
+
+/// The session types logind knows.
+const SESSION_TYPES: [&str; 6] = ["unspecified", "tty", "x11", "wayland", "mir", "web"];
 
 #[interface(name = "org.freedesktop.login1.Session")]
 impl Session {
@@ -724,7 +730,24 @@ impl Session {
         Ok(())
     }
 
-    async fn set_type(&self, _type: String) -> fdo::Result<()> {
+    /// What starts a desktop in the login says so here (on Linux the type
+    /// comes from `XDG_SESSION_TYPE` at login, through `pam_systemd`).
+    /// Clients decide by it: COSMIC's lock button skips `tty` sessions.
+    /// Allowed to the session's user and root; forgotten with the login.
+    async fn set_type(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        r#type: String,
+    ) -> fdo::Result<()> {
+        authorize_owner(conn, &header, self.uid, "SetType").await?;
+        let Some(kind) = SESSION_TYPES.iter().find(|k| **k == r#type) else {
+            return Err(fdo::Error::InvalidArgs(format!("unknown session type {type:?}", type = r#type)));
+        };
+        *self.kind.lock().unwrap_or_else(|e| e.into_inner()) = kind;
+        info!("session {} is now of type {kind}", self.login.id());
+        self.type_changed(&emitter).await.ok();
         Ok(())
     }
 
@@ -844,11 +867,11 @@ impl Session {
         0
     }
 
-    /// A login is a terminal session; what runs in it (a Wayland desktop
-    /// started by hand) is not known here.
+    /// A login is a terminal session until whatever starts a desktop in it
+    /// says otherwise with `SetType`.
     #[zbus(property, name = "Type")]
     fn type_(&self) -> String {
-        "tty".to_owned()
+        (*self.kind.lock().unwrap_or_else(|e| e.into_inner())).to_owned()
     }
 
     #[zbus(property)]

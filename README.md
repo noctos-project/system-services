@@ -23,6 +23,7 @@ what illumos already has.
 | the seat | one seat, `seat0`: a login on `console` or a virtual terminal is local and active |
 | `PowerOff`, `Reboot`, `CanPowerOff`, `CanReboot` | `shutdown -y -g 0 -i 5` / `-i 6`, for root and for users holding the RBAC authorisation `solaris.system.shutdown`, which the "Console User" profile gives to whoever is logged in at the console |
 | `Suspend`, `Hibernate` and their `Can…` | not supported: `na` |
+| `Session.Type`, `SetType` | `tty` for every login until whatever starts a desktop in it calls `SetType` (`wayland`, `x11`, …); allowed to the session's user and root. Clients decide by it: COSMIC's lock button skips `tty` sessions |
 | `LockSession`, `Session.Lock`/`Unlock` | emit the `Lock`/`Unlock` signals a lock screen waits for; allowed to the session's user and root |
 | `Inhibit` | hands out a lock (a pipe's read end) and records it; nothing is delayed or blocked by it yet |
 
