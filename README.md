@@ -85,7 +85,7 @@ Both log to syslog's `auth` facility.
 
 ### Files to install
 
-- `noctos-chkpwd` → `<libexecdir>/`, owner root, mode 4555. The module has
+- `noctos-chkpwd` → `<libexecdir>/`, owner root, set-uid. The module has
   that path compiled in: `/opt/noct/libexec/noctos-chkpwd`, or the value of
   `NOCTOS_CHKPWD_HELPER` at build time.
 - `libpam_noctos_chkpwd.so` → `<libdir>/security/64/pam_noctos_chkpwd.so`
