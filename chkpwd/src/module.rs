@@ -30,12 +30,17 @@
 //! Rules:
 //!
 //! - **auth** succeeds when the helper accepts the password. Only the
-//!   caller's own account can be checked: any other user name is refused.
+//!   caller's own account (its real uid) can be checked: any other user name
+//!   is refused.
 //! - **account** returns what the helper's account step said during auth. If
 //!   auth did not run through this module, it refuses: the module never
 //!   approves an account by itself.
-//! - In a process that is already root the module returns `PAM_IGNORE` from
-//!   both, and the service's other modules decide.
+//! - There is no special case for a privileged caller. A lock screen run by
+//!   root checks root's password like anyone's. A root program that
+//!   authenticates *other* users (a login daemon) is refused: it must use
+//!   the system's own modules. The module never returns `PAM_IGNORE` from
+//!   auth or account: where it is the only verifier in a stack, "no
+//!   opinion" would let any password pass.
 //!
 //! The module takes no options.
 
@@ -104,9 +109,6 @@ fn run_helper(password: &[u8]) -> Option<i32> {
 }
 
 fn authenticate(pamh: *mut PamHandle) -> c_int {
-    if unsafe { libc::geteuid() } == 0 {
-        return PAM_IGNORE;
-    }
     let mut item: *const c_void = std::ptr::null();
     if unsafe { pam_get_item(pamh, PAM_USER, &mut item) } != PAM_SUCCESS || item.is_null() {
         return PAM_USER_UNKNOWN;
@@ -164,9 +166,6 @@ fn authenticate(pamh: *mut PamHandle) -> c_int {
 }
 
 fn account(pamh: *mut PamHandle) -> c_int {
-    if unsafe { libc::geteuid() } == 0 {
-        return PAM_IGNORE;
-    }
     let mut data: *const c_void = std::ptr::null();
     if unsafe { pam_get_data(pamh, DATA_NAME.as_ptr(), &mut data) } != PAM_SUCCESS
         || data.is_null()

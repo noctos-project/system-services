@@ -73,8 +73,9 @@ no counterpart. These two are one:
   Its auth step passes the password PAM has collected to the helper; its
   account step returns what the helper's account step said, and refuses if
   auth did not run through the module. A user name other than the caller's
-  is refused. In a process that is already root both steps return
-  `PAM_IGNORE`.
+  is refused, for every caller: a lock screen run by root checks root's
+  password, and a root program that logs other users in is refused and must
+  use the system's own modules. Auth and account never answer `PAM_IGNORE`.
 
 `/etc/pam.conf`, for a service `SERVICE`:
 

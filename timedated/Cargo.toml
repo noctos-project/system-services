@@ -1,6 +1,6 @@
 [package]
 name = "noctos-timedated"
-version = "0.3.1"
+version = "0.3.2"
 description = "org.freedesktop.timedate1 for NoctOS (illumos)"
 edition.workspace = true
 rust-version.workspace = true
