@@ -1,6 +1,6 @@
 [package]
 name = "noctos-chkpwd"
-version = "0.3.2"
+version = "0.4.0"
 description = "Password check for unprivileged PAM clients on NoctOS (illumos): a PAM module and its set-uid helper"
 edition.workspace = true
 rust-version.workspace = true

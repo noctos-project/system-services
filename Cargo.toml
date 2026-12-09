@@ -1,5 +1,5 @@
 [workspace]
-members = ["common", "timedated", "logind", "chkpwd"]
+members = ["common", "timedated", "logind", "chkpwd", "hostnamed"]
 resolver = "2"
 
 [workspace.package]

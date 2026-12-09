@@ -53,6 +53,29 @@ Reading is open to everyone. Changes are allowed to root and to users holding
 the RBAC authorisation `solaris.system.date` (`chkauthattr(3SECDB)`); the
 `interactive` arguments are ignored, as there is no polkit agent.
 
+## noctos-hostnamed — `org.freedesktop.hostname1`
+
+Started on demand by the system bus and gone after 30 seconds without callers,
+like `noctos-timedated`, and it logs the same way.
+
+| Interface member | illumos source |
+|---|---|
+| `Hostname` | `uname(2)`, the running name |
+| `StaticHostname` | `/etc/nodename`, the name `svc:/system/identity:node` sets at boot |
+| `SetStaticHostname` | writes `/etc/nodename`, replaces the old name on the loopback lines of `/etc/inet/hosts` (the name itself and the name followed by a domain; nothing else in the file), then sets the running name with `sethostname(3C)` |
+| `SetHostname` | the running name only |
+| `KernelName`, `KernelRelease`, `KernelVersion` | `uname(2)` |
+| `OperatingSystemPrettyName`, `OperatingSystemCPEName`, `OperatingSystemHomeURL` | `/etc/os-release` |
+| `HardwareVendor`, `HardwareModel` | `smbios -t SMB_TYPE_SYSTEM` (Manufacturer, Product) |
+| `PrettyHostname`, `Chassis`, `Deployment`, `Location` | empty; their setters answer `NotSupported` (illumos has no `/etc/machine-info`). `IconName` is `computer` |
+
+A name must be at most 64 bytes of letters, digits and `-` in labels separated
+by single dots. Reading is open to everyone. Renaming is allowed to root and
+to users holding the RBAC authorisation `solaris.system.maintenance`: illumos
+has no authorisation for the host name, and until NoctOS defines one the right
+to take the machine into maintenance mode stands for "administers this
+machine" (one constant, `AUTH_HOSTNAME`).
+
 ## noctos-chkpwd and pam_noctos_chkpwd — password check for unprivileged programs
 
 Not a bus service: a PAM module and its helper (crate `chkpwd`).
@@ -92,9 +115,11 @@ Both log to syslog's `auth` facility.
   `NOCTOS_CHKPWD_HELPER` at build time.
 - `libpam_noctos_chkpwd.so` → `<libdir>/security/64/pam_noctos_chkpwd.so`
 
-For each service (`timedated`/`timedate1`, `logind`/`login1`):
+For each service (`timedated`/`timedate1`, `logind`/`login1`, `hostnamed`/`hostname1`):
 
-- `noctos-timedated`, `noctos-logind` → `<libexecdir>/`
+- `noctos-timedated`, `noctos-logind`, `noctos-hostnamed` → `<libexecdir>/`
+- `hostnamed/data/org.freedesktop.hostname1.service.in` and
+  `hostnamed/data/org.freedesktop.hostname1.conf`, and
 - `logind/data/org.freedesktop.login1.service.in` and
   `logind/data/org.freedesktop.login1.conf`, in the same way as:
 - `timedated/data/org.freedesktop.timedate1.service.in` →

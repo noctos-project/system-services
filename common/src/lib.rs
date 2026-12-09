@@ -154,3 +154,57 @@ pub fn log(notice: bool, message: &str) {
     // SAFETY: a constant "%s" format with one NUL-terminated string argument.
     unsafe { libc::syslog(priority, c"%s".as_ptr(), message.as_ptr()) };
 }
+
+/// When an on-demand service was last used and how many calls are in
+/// progress, so that it can leave once nobody has needed it for a while.
+pub struct Activity {
+    last: std::sync::Mutex<std::time::Instant>,
+    busy: std::sync::atomic::AtomicUsize,
+    idle_after: std::time::Duration,
+}
+
+/// A call in progress; ends when dropped.
+pub struct Busy<'a>(&'a Activity);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.touch();
+        self.0
+            .busy
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Activity {
+    /// The service counts as idle after `idle_after` without use.
+    pub fn new(idle_after: std::time::Duration) -> Self {
+        Self {
+            last: std::sync::Mutex::new(std::time::Instant::now()),
+            busy: std::sync::atomic::AtomicUsize::new(0),
+            idle_after,
+        }
+    }
+
+    /// Note a use that takes no time (a property read).
+    pub fn touch(&self) {
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
+    }
+
+    /// Note a call that is in progress until the result is dropped.
+    pub fn busy(&self) -> Busy<'_> {
+        self.busy.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.touch();
+        Busy(self)
+    }
+
+    /// No call in progress and none for the idle time.
+    pub fn idle(&self) -> bool {
+        self.busy.load(std::sync::atomic::Ordering::SeqCst) == 0
+            && self
+                .last
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .elapsed()
+                >= self.idle_after
+    }
+}
