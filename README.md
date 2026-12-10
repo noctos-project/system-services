@@ -76,6 +76,27 @@ has no authorisation for the host name, and until NoctOS defines one the right
 to take the machine into maintenance mode stands for "administers this
 machine" (one constant, `AUTH_HOSTNAME`).
 
+## noctos-localed — `org.freedesktop.locale1`
+
+Started on demand by the system bus and gone after 30 seconds without callers,
+like the two above, and it logs the same way.
+
+On illumos the system locale is a set of `LANG=` and `LC_*=` lines in
+`/etc/default/init`, beside `TZ=`. init reads the file at boot and hands the
+variables to everything it starts, so a change reaches services at the next
+boot; a desktop session picks it up at the next login if its start script
+reads the file (NoctOS's does).
+
+| Interface member | illumos source |
+|---|---|
+| `Locale` | the `LANG`, `LC_CTYPE`, `LC_NUMERIC`, `LC_TIME`, `LC_COLLATE`, `LC_MONETARY`, `LC_MESSAGES` and `LC_ALL` lines of `/etc/default/init`, as `VARIABLE=locale`; empty when none is set |
+| `SetLocale` | rewrites those lines: the variables named are set, the others removed, every other line of the file kept. A locale must be `C`, `POSIX` or a directory in `/usr/lib/locale`. glibc's extra categories (`LC_PAPER`, `LC_NAME`, `LC_ADDRESS`, `LC_TELEPHONE`, `LC_MEASUREMENT`, `LC_IDENTIFICATION`) and `LANGUAGE` are accepted and not kept: illumos's C library has no such categories |
+| `X11Layout` …, `VConsoleKeymap` …, `SetX11Keyboard`, `SetVConsoleKeyboard` | empty, and `NotSupported`: the console keyboard is `kbd(1)`'s, the desktop's layout its own setting |
+
+Reading is open to everyone. Changes are allowed to root and to users holding
+`solaris.system.maintenance`, as for the host name and for the same reason
+(constant `AUTH_LOCALE`).
+
 ## noctos-chkpwd and pam_noctos_chkpwd — password check for unprivileged programs
 
 Not a bus service: a PAM module and its helper (crate `chkpwd`).
@@ -115,9 +136,11 @@ Both log to syslog's `auth` facility.
   `NOCTOS_CHKPWD_HELPER` at build time.
 - `libpam_noctos_chkpwd.so` → `<libdir>/security/64/pam_noctos_chkpwd.so`
 
-For each service (`timedated`/`timedate1`, `logind`/`login1`, `hostnamed`/`hostname1`):
+For each service (`timedated`/`timedate1`, `logind`/`login1`, `hostnamed`/`hostname1`, `localed`/`locale1`):
 
-- `noctos-timedated`, `noctos-logind`, `noctos-hostnamed` → `<libexecdir>/`
+- `noctos-timedated`, `noctos-logind`, `noctos-hostnamed`, `noctos-localed` → `<libexecdir>/`
+- `localed/data/org.freedesktop.locale1.service.in` and
+  `localed/data/org.freedesktop.locale1.conf`, and
 - `hostnamed/data/org.freedesktop.hostname1.service.in` and
   `hostnamed/data/org.freedesktop.hostname1.conf`, and
 - `logind/data/org.freedesktop.login1.service.in` and

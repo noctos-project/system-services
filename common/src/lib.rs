@@ -208,3 +208,37 @@ impl Activity {
                 >= self.idle_after
     }
 }
+
+/// Replace `path` with `contents`, keeping its owner and mode; the file never
+/// exists half-written. A missing file is created as root's, mode 0644.
+pub fn replace_file(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    use std::fs::{self, File, OpenOptions};
+    use std::io::Write;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    use std::path::Path;
+
+    let meta = fs::metadata(path).ok();
+    let dir = path.parent().unwrap_or(Path::new("/"));
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let tmp = dir.join(format!(".{name}.noctos-new"));
+    let _ = fs::remove_file(&tmp);
+    let result = (|| {
+        let mode = meta.as_ref().map_or(0o644, |m| m.mode() & 0o7777);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&tmp)?;
+        file.write_all(contents.as_bytes())?;
+        if let Some(meta) = &meta {
+            std::os::unix::fs::fchown(&file, Some(meta.uid()), Some(meta.gid()))?;
+        }
+        file.sync_all()?;
+        fs::rename(&tmp, path)?;
+        File::open(dir)?.sync_all()
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}

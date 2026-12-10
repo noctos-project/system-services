@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.freedesktop.locale1
+Exec=@LIBEXECDIR@/noctos-localed
+User=root

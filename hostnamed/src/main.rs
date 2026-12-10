@@ -19,9 +19,8 @@
 //! `/etc/inet/hosts` in step. Who may rename is answered by RBAC.
 
 use std::ffi::CStr;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::fs;
+use std::io;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -122,35 +121,6 @@ async fn smbios_system(field: &str) -> String {
     }
 }
 
-/// Replace `path` with `contents`, keeping its owner and mode; the file never
-/// exists half-written. A missing file is created as root's, mode 0644.
-fn replace_file(path: &Path, contents: &str) -> io::Result<()> {
-    let meta = fs::metadata(path).ok();
-    let dir = path.parent().unwrap_or(Path::new("/"));
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let tmp = dir.join(format!(".{name}.hostnamed"));
-    let _ = fs::remove_file(&tmp);
-    let result = (|| {
-        let mode = meta.as_ref().map_or(0o644, |m| m.mode() & 0o7777);
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(mode)
-            .open(&tmp)?;
-        file.write_all(contents.as_bytes())?;
-        if let Some(meta) = &meta {
-            std::os::unix::fs::fchown(&file, Some(meta.uid()), Some(meta.gid()))?;
-        }
-        file.sync_all()?;
-        fs::rename(&tmp, path)?;
-        File::open(dir)?.sync_all()
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
-}
-
 fn failed(what: &str, e: io::Error) -> fdo::Error {
     log!("{what}: {e}");
     fdo::Error::Failed(format!("{what}: {e}"))
@@ -222,7 +192,8 @@ impl Hostname {
             return Ok(());
         }
 
-        replace_file(Path::new(NODENAME), &format!("{name}\n")).map_err(|e| failed(NODENAME, e))?;
+        noctos_service::replace_file(Path::new(NODENAME), &format!("{name}\n"))
+            .map_err(|e| failed(NODENAME, e))?;
 
         // The hosts file names the machine on its loopback lines; without the
         // new name there the machine cannot resolve itself. Both the name it
@@ -240,7 +211,9 @@ impl Hostname {
                     }
                 }
                 if text != hosts {
-                    match fs::canonicalize(HOSTS).and_then(|p| replace_file(&p, &text)) {
+                    match fs::canonicalize(HOSTS)
+                        .and_then(|p| noctos_service::replace_file(&p, &text))
+                    {
                         Ok(()) => info!("{HOSTS} updated for {name}"),
                         Err(e) => log!("{HOSTS} not updated for {name}: {e}"),
                     }
