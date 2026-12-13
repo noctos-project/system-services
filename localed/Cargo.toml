@@ -1,6 +1,6 @@
 [package]
 name = "noctos-localed"
-version = "0.5.0"
+version = "0.6.0"
 description = "org.freedesktop.locale1 for NoctOS (illumos)"
 edition.workspace = true
 rust-version.workspace = true

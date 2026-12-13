@@ -26,10 +26,23 @@ what illumos already has.
 | `Session.Type`, `SetType` | `tty` for every login until whatever starts a desktop in it calls `SetType` (`wayland`, `x11`, …); allowed to the session's user and root. Clients decide by it: COSMIC's lock button skips `tty` sessions |
 | `LockSession`, `Session.Lock`/`Unlock` | emit the `Lock`/`Unlock` signals a lock screen waits for; allowed to the session's user and root |
 | `Inhibit` | hands out a lock (a pipe's read end) and records it; nothing is delayed or blocked by it yet |
+| `/org/freedesktop/login1/session/auto` | the session of whoever asks; properties only (`Id`, `Name`, `User`, `Remote`, `Active`). COSMIC's polkit agent reads `Id` there |
+
+**For polkit.** Where there is no systemd, polkit is built to learn about
+sessions from ConsoleKit. The same service therefore also owns the name
+`org.freedesktop.ConsoleKit` and provides exactly what polkit's ConsoleKit
+session monitor uses: `Manager.GetSessionForUnixProcess` (the reply is
+`/org/freedesktop/ConsoleKit/session/<id>`, `<id>` being login1's session
+id) and the key file `/var/run/ConsoleKit/database` (one `[Session <id>]`
+group with `uid`, `is_local`, `is_active`; rewritten when the logins
+change). polkit must take the last element of that path as the session id
+(a small patch in NoctOS's polkit package); unpatched polkit uses the whole
+path, which can never equal the id a login1 client passes. It is not a
+ConsoleKit implementation: nothing else of that interface exists.
 
 Not provided: device hand-over (illumos's `/etc/logindevperm` does that at
-login), the `self` and `auto` object paths, multi-seat, session
-termination. Sessions are read again on each call; `SessionNew` and
+login), the `self` object paths, methods and signals on `auto`, multi-seat,
+session termination. Sessions are read again on each call; `SessionNew` and
 `SessionRemoved` are sent then.
 
 ## noctos-timedated — `org.freedesktop.timedate1`
@@ -143,7 +156,9 @@ For each service (`timedated`/`timedate1`, `logind`/`login1`, `hostnamed`/`hostn
   `localed/data/org.freedesktop.locale1.conf`, and
 - `hostnamed/data/org.freedesktop.hostname1.service.in` and
   `hostnamed/data/org.freedesktop.hostname1.conf`, and
-- `logind/data/org.freedesktop.login1.service.in` and
+- `logind/data/org.freedesktop.login1.service.in`,
+  `logind/data/org.freedesktop.ConsoleKit.service.in` (a second service
+  file for the same program) and
   `logind/data/org.freedesktop.login1.conf`, in the same way as:
 - `timedated/data/org.freedesktop.timedate1.service.in` →
   `<datadir>/dbus-1/system-services/org.freedesktop.timedate1.service`

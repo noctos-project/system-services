@@ -29,17 +29,27 @@
 //!
 //! Not provided: device hand-over (illumos's `logindevperm` does that at
 //! login), inhibitor enforcement (locks are handed out and recorded only),
-//! `self` and `auto` object paths, multi-seat.
+//! the `self` object paths, multi-seat. The session path `auto` (the
+//! caller's own session) answers properties only.
+//!
+//! **For polkit** the service also answers under ConsoleKit's name: polkit,
+//! built for ConsoleKit where there is no systemd, asks
+//! `org.freedesktop.ConsoleKit.Manager.GetSessionForUnixProcess` and reads
+//! the key file `/var/run/ConsoleKit/database` to learn whether a session is
+//! local and active. Both are served from the same list of logins.
 
 use std::collections::BTreeMap;
 use std::ffi::c_char;
 use std::fs;
 use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, SystemTime};
 
 use logind::{
-    can_answer, login_of, parse_psinfo, session_path, user_path, Login, BUS_NAME, MANAGER_PATH,
+    can_answer, ck_database, ck_session_path, login_of, parse_psinfo, session_path, user_path,
+    Login, BUS_NAME, CK_BUS_NAME, CK_DATABASE, CK_DATABASE_DIR, CK_MANAGER_PATH, MANAGER_PATH,
     NOT_AVAILABLE, SEAT_ID, SEAT_PATH,
 };
 use noctos_service::{caller_pid, caller_uid, passwd, uid_is_authorized};
@@ -152,6 +162,8 @@ struct Registry {
     sessions: BTreeMap<String, Login>,
     /// The write ends of the pipes handed out as inhibitor locks.
     inhibitors: Vec<(String, OwnedFd)>,
+    /// ConsoleKit's database as last written, and the file time it got.
+    ck_written: Option<(String, SystemTime)>,
 }
 
 type Shared = Arc<StdMutex<Registry>>;
@@ -183,6 +195,52 @@ fn sessions_of(reg: &Registry, uid: Option<u32>) -> Vec<(String, OwnedObjectPath
         })
         .map(|l| (l.id(), path(&session_path(&l.id()))))
         .collect()
+}
+
+/// Write ConsoleKit's session database if the sessions differ from what the
+/// file holds. polkit re-reads the file only when its modification time (in
+/// whole seconds) has changed, so a rewrite within the same second gets a
+/// time one second later.
+fn write_ck_database(shared: &Shared) {
+    let mut reg = shared.lock().unwrap_or_else(|e| e.into_inner());
+    let sessions: Vec<(String, u32, bool)> = reg
+        .sessions
+        .values()
+        .filter_map(|l| Some((l.id(), uid_by_name(&l.user)?, l.is_local())))
+        .collect();
+    let text = ck_database(&sessions);
+    let present = fs::metadata(CK_DATABASE).is_ok();
+    if present && reg.ck_written.as_ref().is_some_and(|(t, _)| *t == text) {
+        return;
+    }
+    let tmp = format!("{CK_DATABASE_DIR}/.database.noctos-new");
+    let written = (|| -> std::io::Result<SystemTime> {
+        fs::create_dir_all(CK_DATABASE_DIR)?;
+        fs::set_permissions(CK_DATABASE_DIR, fs::Permissions::from_mode(0o755))?;
+        fs::write(&tmp, &text)?;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644))?;
+        let mut time = SystemTime::now();
+        if let Some((_, last)) = reg.ck_written {
+            let secs = |t: SystemTime| {
+                t.duration_since(SystemTime::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0)
+            };
+            if secs(time) <= secs(last) {
+                time = last + Duration::from_secs(1);
+            }
+        }
+        fs::File::options()
+            .write(true)
+            .open(&tmp)?
+            .set_modified(time)?;
+        fs::rename(&tmp, CK_DATABASE)?;
+        Ok(time)
+    })();
+    match written {
+        Ok(time) => reg.ck_written = Some((text, time)),
+        Err(e) => log!("cannot write {CK_DATABASE}: {e}"),
+    }
 }
 
 /// Bring the bus objects in line with `utmpx`: one `Session` object per
@@ -249,6 +307,7 @@ async fn refresh(conn: &Connection, shared: &Shared) -> zbus::Result<()> {
             let _ = server.at(user_path(uid).as_str(), user).await;
         }
     }
+    write_ck_database(shared);
     Ok(())
 }
 
@@ -285,6 +344,19 @@ async fn emit_lock(conn: &Connection, id: &str, lock: bool) -> fdo::Result<()> {
         if lock { "lock" } else { "unlock" }
     );
     Ok(())
+}
+
+/// The login a process belongs to, from the sessions as last read.
+fn login_of_pid(shared: &Shared, pid: u32) -> Option<Login> {
+    let user = uid_of(pid)
+        .and_then(passwd)
+        .map(|p| p.name)
+        .unwrap_or_default();
+    let logins: Vec<Login> = {
+        let reg = shared.lock().unwrap_or_else(|e| e.into_inner());
+        reg.sessions.values().cloned().collect()
+    };
+    login_of(&logins, &ancestors(pid), &user).cloned()
 }
 
 struct Manager {
@@ -365,15 +437,7 @@ impl Manager {
         } else {
             pid
         };
-        let user = uid_of(pid)
-            .and_then(passwd)
-            .map(|p| p.name)
-            .unwrap_or_default();
-        let logins: Vec<Login> = {
-            let reg = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-            reg.sessions.values().cloned().collect()
-        };
-        match login_of(&logins, &ancestors(pid), &user) {
+        match login_of_pid(&self.shared, pid) {
             Some(login) => Ok(path(&session_path(&login.id()))),
             None => Err(fdo::Error::Failed(format!(
                 "PID {pid} does not belong to any known session"
@@ -743,7 +807,9 @@ impl Session {
     ) -> fdo::Result<()> {
         authorize_owner(conn, &header, self.uid, "SetType").await?;
         let Some(kind) = SESSION_TYPES.iter().find(|k| **k == r#type) else {
-            return Err(fdo::Error::InvalidArgs(format!("unknown session type {type:?}", type = r#type)));
+            return Err(fdo::Error::InvalidArgs(
+                format!("unknown session type {type:?}", type = r#type),
+            ));
         };
         *self.kind.lock().unwrap_or_else(|e| e.into_inner()) = kind;
         info!("session {} is now of type {kind}", self.login.id());
@@ -1019,6 +1085,105 @@ impl User {
     }
 }
 
+/// `/org/freedesktop/login1/session/auto`: the session of whoever asks.
+/// Clients read their own session's properties here (cosmic-osd takes `Id`
+/// to register as polkit's agent). Methods and signals are on the session's
+/// real object, which `Manager.GetSession` gives for the `Id`.
+struct AutoSession;
+
+impl AutoSession {
+    async fn login(&self, conn: &Connection, header: Option<Header<'_>>) -> fdo::Result<Login> {
+        let header = header.ok_or_else(|| fdo::Error::Failed("caller unknown".into()))?;
+        let pid = caller_pid(conn, &header).await?;
+        // Read the logins directly: `refresh` adds objects to the object
+        // server, which is locked while a property is being read.
+        let user = uid_of(pid)
+            .and_then(passwd)
+            .map(|p| p.name)
+            .unwrap_or_default();
+        login_of(&read_logins(), &ancestors(pid), &user)
+            .cloned()
+            .ok_or_else(|| {
+                fdo::Error::Failed(format!("PID {pid} does not belong to any known session"))
+            })
+    }
+}
+
+#[interface(name = "org.freedesktop.login1.Session")]
+impl AutoSession {
+    #[zbus(property)]
+    async fn id(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] header: Option<Header<'_>>,
+    ) -> fdo::Result<String> {
+        Ok(self.login(conn, header).await?.id())
+    }
+
+    #[zbus(property)]
+    async fn name(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] header: Option<Header<'_>>,
+    ) -> fdo::Result<String> {
+        Ok(self.login(conn, header).await?.user)
+    }
+
+    #[zbus(property)]
+    async fn user(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] header: Option<Header<'_>>,
+    ) -> fdo::Result<(u32, OwnedObjectPath)> {
+        let login = self.login(conn, header).await?;
+        let uid = uid_by_name(&login.user).unwrap_or(u32::MAX);
+        Ok((uid, path(&user_path(uid))))
+    }
+
+    #[zbus(property)]
+    async fn remote(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] header: Option<Header<'_>>,
+    ) -> fdo::Result<bool> {
+        Ok(!self.login(conn, header).await?.is_local())
+    }
+
+    #[zbus(property)]
+    async fn active(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] header: Option<Header<'_>>,
+    ) -> fdo::Result<bool> {
+        Ok(self.login(conn, header).await?.is_local())
+    }
+}
+
+/// ConsoleKit's manager, as far as polkit's session monitor calls it.
+struct ConsoleKit {
+    shared: Shared,
+}
+
+#[interface(name = "org.freedesktop.ConsoleKit.Manager")]
+impl ConsoleKit {
+    /// The session a process is in. The reply's last path element is the
+    /// session's id. The database is written before the reply, so polkit
+    /// finds the session there.
+    async fn get_session_for_unix_process(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        pid: u32,
+    ) -> fdo::Result<OwnedObjectPath> {
+        let _ = refresh(conn, &self.shared).await;
+        match login_of_pid(&self.shared, pid) {
+            Some(login) => Ok(path(&ck_session_path(&login.id()))),
+            None => Err(fdo::Error::Failed(format!(
+                "PID {pid} does not belong to any known session"
+            ))),
+        }
+    }
+}
+
 struct Seat {
     shared: Shared,
 }
@@ -1102,6 +1267,13 @@ async fn main() -> std::process::ExitCode {
     let built = zbus::connection::Builder::system()
         .serve_at(MANAGER_PATH, manager)
         .serve_at(SEAT_PATH, seat)
+        .serve_at("/org/freedesktop/login1/session/auto", AutoSession)
+        .serve_at(
+            CK_MANAGER_PATH,
+            ConsoleKit {
+                shared: shared.clone(),
+            },
+        )
         .build()
         .await;
     let connection = match built {
@@ -1114,11 +1286,13 @@ async fn main() -> std::process::ExitCode {
     if let Err(e) = refresh(&connection, &shared).await {
         log!("reading the logins failed: {e}");
     }
-    if let Err(e) = connection.request_name(BUS_NAME).await {
-        log!("cannot take the name {BUS_NAME} on the system bus: {e}");
-        return std::process::ExitCode::FAILURE;
+    for name in [BUS_NAME, CK_BUS_NAME] {
+        if let Err(e) = connection.request_name(name).await {
+            log!("cannot take the name {name} on the system bus: {e}");
+            return std::process::ExitCode::FAILURE;
+        }
     }
-    info!("serving {BUS_NAME}");
+    info!("serving {BUS_NAME} and {CK_BUS_NAME}");
     // Stays: clients wait for this service's signals.
     std::future::pending::<()>().await;
     std::process::ExitCode::SUCCESS

@@ -163,14 +163,14 @@ dependencies = [
 
 [[package]]
 name = "noctos-chkpwd"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "noctos-hostnamed"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
  "noctos-service-common",
@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "noctos-localed"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
  "noctos-service-common",
@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "noctos-logind"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
  "noctos-service-common",
@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "noctos-service-common"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
  "zbus",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "noctos-timedated"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
  "noctos-service-common",

@@ -102,6 +102,35 @@ pub fn login_of<'a>(logins: &'a [Login], ancestors: &[u32], user: &str) -> Optio
     }
 }
 
+/// The bus name, manager object and interface of ConsoleKit, of which this
+/// service answers the one call polkit's ConsoleKit session monitor makes.
+pub const CK_BUS_NAME: &str = "org.freedesktop.ConsoleKit";
+pub const CK_MANAGER_PATH: &str = "/org/freedesktop/ConsoleKit/Manager";
+/// ConsoleKit's session database, which polkit reads.
+pub const CK_DATABASE_DIR: &str = "/var/run/ConsoleKit";
+pub const CK_DATABASE: &str = "/var/run/ConsoleKit/database";
+
+/// The object path ConsoleKit's manager gives for a session. Its last
+/// element is the session's id (polkit, as NoctOS builds it, takes that
+/// element as the id, so it equals login1's `Id`).
+pub fn ck_session_path(id: &str) -> String {
+    format!("/org/freedesktop/ConsoleKit/session/{id}")
+}
+
+/// ConsoleKit's session database as polkit reads it: a key file with one
+/// group per session holding `uid`, `is_local` and `is_active`. `sessions`
+/// is (id, uid, local). There is one seat and no terminal switching, so a
+/// local session is the active one; a network login is neither.
+pub fn ck_database(sessions: &[(String, u32, bool)]) -> String {
+    let mut out = String::from("# Written by noctos-logind for polkit; do not edit.\n");
+    for (id, uid, local) in sessions {
+        out.push_str(&format!(
+            "\n[Session {id}]\nuid={uid}\nis_local={local}\nis_active={local}\n"
+        ));
+    }
+    out
+}
+
 /// logind's answer to a `Can…` question for something we can do: `yes` when
 /// the caller may, `no` when not. (`challenge` would need a prompt agent.)
 pub fn can_answer(authorized: bool) -> &'static str {
@@ -193,5 +222,17 @@ mod tests {
     fn can_answers() {
         assert_eq!(can_answer(true), "yes");
         assert_eq!(can_answer(false), "no");
+    }
+
+    #[test]
+    fn consolekit_database() {
+        assert_eq!(
+            ck_session_path("1234"),
+            "/org/freedesktop/ConsoleKit/session/1234"
+        );
+        let db = ck_database(&[("1234".into(), 100, true), ("77".into(), 101, false)]);
+        assert!(db.contains("\n[Session 1234]\nuid=100\nis_local=true\nis_active=true\n"));
+        assert!(db.contains("\n[Session 77]\nuid=101\nis_local=false\nis_active=false\n"));
+        assert_eq!(ck_database(&[]).lines().count(), 1);
     }
 }
